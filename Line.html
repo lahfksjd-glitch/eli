@@ -166,4 +166,663 @@
 
         <!-- 頁籤切換 -->
         <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
-          <button type="button" data-tab="no
+          <button type="button" data-tab="notary" onclick="switchTab('notary')" class="tab-btn py-2 text-xs sm:text-sm font-semibold rounded-lg transition bg-white text-blue-600 shadow-sm">
+            預約公證
+          </button>
+          <button type="button" data-tab="landlord" onclick="switchTab('landlord')" class="tab-btn py-2 text-xs sm:text-sm font-semibold rounded-lg transition text-slate-600 hover:text-slate-900">
+            房東官方
+          </button>
+          <button type="button" data-tab="tenant" onclick="switchTab('tenant')" class="tab-btn py-2 text-xs sm:text-sm font-semibold rounded-lg transition text-slate-600 hover:text-slate-900">
+            房客官方
+          </button>
+        </div>
+
+        <textarea id="outputText" readonly rows="18" class="w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 text-sm leading-relaxed font-mono text-slate-800 focus:outline-none resize-y"></textarea>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="copyCurrentText()" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition">
+            複製目前訊息
+          </button>
+          <button type="button" onclick="downloadCurrentTxt()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm shadow-sm transition">
+            匯出目前 .txt
+          </button>
+          <button type="button" onclick="copyAllThree()" class="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold text-sm transition">
+            複製全部三則
+          </button>
+          <button type="button" onclick="downloadAllThreeTxt()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition">
+            匯出全部三則 .txt
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 歷史案件紀錄清單 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">歷史案件紀錄</h2>
+          <p class="text-xs text-slate-500 mt-0.5">資料儲存在此瀏覽器中，點擊「一鍵回填」即可繼續編輯或重新匯出</p>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <input type="text" id="historySearch" oninput="renderHistoryList()" placeholder="搜尋地址、房東、房客..." class="flex-1 sm:w-56 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <button type="button" onclick="clearAllHistory()" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 transition whitespace-nowrap">
+            清空紀錄
+          </button>
+        </div>
+      </div>
+
+      <div id="historyList" class="divide-y divide-slate-100"></div>
+    </div>
+  </div>
+
+  <script>
+    const MIN_HOUR = 9;
+    const MAX_HOUR = 17;
+    const LANDLORD_LINE_URL = 'https://lin.ee/zaTnkpL';
+    const TENANT_LINE_URL = 'https://lin.ee/7LJ35x1';
+    const HISTORY_STORAGE_KEY = 'huisheng_notary_history_v1';
+
+    let activeTab = 'notary';
+    let editingRecordId = null;
+    const generatedOutputs = {
+      notary: '',
+      landlord: '',
+      tenant: ''
+    };
+
+    // 切換預覽頁籤
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tab;
+        btn.className = isActive
+          ? 'tab-btn py-2 text-xs sm:text-sm font-semibold rounded-lg transition bg-white text-blue-600 shadow-sm'
+          : 'tab-btn py-2 text-xs sm:text-sm font-semibold rounded-lg transition text-slate-600 hover:text-slate-900';
+      });
+      document.getElementById('outputText').value = generatedOutputs[activeTab] || '';
+    }
+
+    // 初始化小時選單（09~17）
+    function initHourOptions() {
+      const hourSelect = document.getElementById('notaryHour');
+      hourSelect.innerHTML = '';
+      for (let h = MIN_HOUR; h <= MAX_HOUR; h++) {
+        const hh = String(h).padStart(2, '0');
+        const opt = document.createElement('option');
+        opt.value = hh;
+        opt.textContent = `${hh}時`;
+        hourSelect.appendChild(opt);
+      }
+    }
+
+    // 初始化收租日選單（每月 1~31 日）
+    function initRentDueDayOptions() {
+      const select = document.getElementById('rentDueDay');
+      select.innerHTML = '<option value="">（留白）</option>';
+      for (let d = 1; d <= 31; d++) {
+        const opt = document.createElement('option');
+        opt.value = String(d);
+        opt.textContent = `每月 ${d} 日`;
+        select.appendChild(opt);
+      }
+    }
+
+    // 依目前選取的小時同步分鐘選項（17:00 僅保留 00 分，避免超出 17:00）
+    function syncMinuteOptions() {
+      const hourVal = document.getElementById('notaryHour').value;
+      const minSelect = document.getElementById('notaryMinute');
+      const currentMin = minSelect.value;
+
+      if (hourVal === String(MAX_HOUR).padStart(2, '0')) {
+        minSelect.innerHTML = '<option value="00">00分</option>';
+        minSelect.value = '00';
+      } else {
+        minSelect.innerHTML = '<option value="00">00分</option><option value="30">30分</option>';
+        minSelect.value = currentMin === '30' ? '30' : '00';
+      }
+    }
+
+    // 預設填入現在日期與營業時間內最近的整點／30分
+    function setDefaultDateTime() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      document.getElementById('notaryDate').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+      let hour = now.getHours();
+      let minute = now.getMinutes() >= 30 ? '30' : '00';
+
+      if (hour < MIN_HOUR) {
+        hour = MIN_HOUR;
+        minute = '00';
+      } else if (hour > MAX_HOUR) {
+        hour = MAX_HOUR;
+        minute = '00';
+      }
+
+      document.getElementById('notaryHour').value = pad(hour);
+      syncMinuteOptions();
+      document.getElementById('notaryMinute').value = minute;
+    }
+
+    // 轉換為民國年顯示
+    function formatROCDateTime() {
+      const dateVal = document.getElementById('notaryDate').value;
+      const hourVal = document.getElementById('notaryHour').value;
+      const minVal = document.getElementById('notaryMinute').value;
+      if (!dateVal) return '';
+      const [y, m, d] = dateVal.split('-').map(Number);
+      const rocYear = y - 1911;
+      const pad = n => String(n).padStart(2, '0');
+      return `${rocYear}年${pad(m)}月${pad(d)}日 ${hourVal}:${minVal}`;
+    }
+
+    // 動態新增共有人 / 共住人卡片
+    function addDynamicPerson(type, data = null) {
+      const container = document.getElementById(`${type}-list`);
+      const label = type === 'coowner' ? '共有人' : '共住人';
+      const card = document.createElement('div');
+      card.className = `${type}-card bg-slate-50 p-3.5 rounded-xl border border-slate-200`;
+      card.innerHTML = `
+        <div class="flex items-center justify-between mb-2">
+          <span class="card-title text-xs font-semibold text-slate-600">${label}</span>
+          <button type="button" onclick="removeDynamicPerson(this, '${type}')" class="text-xs text-rose-500 hover:text-rose-700 hover:underline">
+            刪除
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input type="text" data-field="name" placeholder="姓名" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+          <input type="text" data-field="id" placeholder="身分證字號" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm uppercase" />
+          <input type="text" data-field="dob" placeholder="出生年月日（例：068/03/05）" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+          <input type="text" data-field="addr" placeholder="戶籍地址" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm sm:col-span-2" />
+        </div>
+      `;
+      if (data) {
+        card.querySelector('[data-field="name"]').value = data.name || '';
+        card.querySelector('[data-field="id"]').value = data.id || '';
+        card.querySelector('[data-field="dob"]').value = data.dob || '';
+        card.querySelector('[data-field="addr"]').value = data.addr || '';
+      }
+      container.appendChild(card);
+      updateCardTitles(type);
+      updateOutput();
+    }
+
+    // 刪除指定共有人 / 共住人卡片（只剩最後一張時改為清空）
+    function removeDynamicPerson(btn, type) {
+      const container = document.getElementById(`${type}-list`);
+      const card = btn.closest(`.${type}-card`);
+      if (container.children.length > 1) {
+        card.remove();
+      } else {
+        card.querySelectorAll('input').forEach(el => el.value = '');
+      }
+      updateCardTitles(type);
+      updateOutput();
+    }
+
+    // 更新卡片編號標題
+    function updateCardTitles(type) {
+      const container = document.getElementById(`${type}-list`);
+      const label = type === 'coowner' ? '共有人' : '共住人';
+      const cards = container.querySelectorAll(`.${type}-card`);
+      cards.forEach((card, idx) => {
+        card.querySelector('.card-title').textContent = cards.length > 1 ? `${label} ${idx + 1}` : `${label}`;
+      });
+    }
+
+    // 組合單一固定人員欄位（出租人 / 承租人）
+    function formatStaticPerson(prefix) {
+      const fields = [
+        document.getElementById(`${prefix}_name`).value.trim(),
+        document.getElementById(`${prefix}_id`).value.trim().toUpperCase(),
+        document.getElementById(`${prefix}_dob`).value.trim(),
+        document.getElementById(`${prefix}_addr`).value.trim()
+      ].filter(v => v !== '');
+      return fields.join('、');
+    }
+
+    // 取得多位動態人員原始物件陣列（供儲存用）
+    function getDynamicPersonRawList(type) {
+      const cards = document.querySelectorAll(`#${type}-list .${type}-card`);
+      const list = [];
+      cards.forEach(card => {
+        list.push({
+          name: card.querySelector('[data-field="name"]').value.trim(),
+          id: card.querySelector('[data-field="id"]').value.trim().toUpperCase(),
+          dob: card.querySelector('[data-field="dob"]').value.trim(),
+          addr: card.querySelector('[data-field="addr"]').value.trim()
+        });
+      });
+      return list;
+    }
+
+    // 組合多位動態人員欄位（共有人 / 共住人）
+    function getDynamicPersonList(type) {
+      return getDynamicPersonRawList(type)
+        .map(p => [p.name, p.id, p.dob, p.addr].filter(v => v !== '').join('、'))
+        .filter(Boolean);
+    }
+
+    // 產生官方小幫手訊息模板
+    function buildOfficialMessage(role, lineUrl, rentalAddress, rentDisplay, leaseTerm, dueDayText, landlordName, tenantName, agentName) {
+      return [
+        `${role}您好~ 幫我加入我們官方的小幫手並回傳這則訊息`,
+        `${lineUrl}`,
+        ``,
+        `歡迎加入匯勝小幫手！`,
+        `請將以下資訊提供給我們`,
+        `未來的日子裡，會有秘書為您服務哦❤️`,
+        ``,
+        `租賃地址：${rentalAddress}`,
+        `租金：$${rentDisplay}`,
+        `租期：${leaseTerm}`,
+        `收租日：${dueDayText}`,
+        `房東姓名：${landlordName}`,
+        `房客姓名：${tenantName}`,
+        `服務人員：${agentName}`,
+        ``,
+        `⭐️客服回覆時間：週一至週五 (國定假日除外)`,
+        `上午10:00～18:00`
+      ].join('\n');
+    }
+
+    // 產生全部三組輸出文字串
+    function updateOutput() {
+      const rocTime = formatROCDateTime();
+      document.getElementById('rocPreview').textContent = rocTime ? `顯示為：${rocTime}` : '';
+
+      const caseType = document.querySelector('input[name="caseType"]:checked')?.value || '';
+      const landlord = formatStaticPerson('landlord');
+      const coowners = getDynamicPersonList('coowner');
+      const tenant = formatStaticPerson('tenant');
+      const cohabitants = getDynamicPersonList('cohabitant');
+      const rentalAddress = document.getElementById('rentalAddress').value.trim();
+      const rentAmount = document.getElementById('rentAmount').value.trim();
+      const rentDisplay = rentAmount.replace(/^\$/, '');
+      const dueDayVal = document.getElementById('rentDueDay').value;
+      const dueDayText = dueDayVal ? `每月${dueDayVal}日` : `每月 日`;
+      const taxValue = document.getElementById('taxValue').value.trim();
+      const leaseTerm = document.getElementById('leaseTerm').value.trim();
+      const agentName = document.getElementById('agentName').value.trim();
+
+      const landlordName = document.getElementById('landlord_name').value.trim();
+      const tenantName = document.getElementById('tenant_name').value.trim();
+
+      // 1. 預約公證
+      const notaryLines = [
+        `您好，想跟您預約`,
+        `預約時間：${rocTime}`,
+        `案件類型：${caseType}`,
+        `出租人：${landlord}`
+      ];
+      coowners.forEach(info => notaryLines.push(`共有人：${info}`));
+      notaryLines.push(`承租人：${tenant}`);
+      cohabitants.forEach(info => notaryLines.push(`共住人：${info}`));
+      notaryLines.push(
+        `出租地址：${rentalAddress}`,
+        `租金：${rentAmount}`,
+        `房屋稅單現值：${taxValue}`,
+        `租期：${leaseTerm}`,
+        `公司代理人：${agentName}`
+      );
+      generatedOutputs.notary = notaryLines.join('\n');
+
+      // 2. 房東加入官方
+      generatedOutputs.landlord = buildOfficialMessage(
+        '房東',
+        LANDLORD_LINE_URL,
+        rentalAddress,
+        rentDisplay,
+        leaseTerm,
+        dueDayText,
+        landlordName,
+        tenantName,
+        agentName
+      );
+
+      // 3. 房客加入官方
+      generatedOutputs.tenant = buildOfficialMessage(
+        '房客',
+        TENANT_LINE_URL,
+        rentalAddress,
+        rentDisplay,
+        leaseTerm,
+        dueDayText,
+        landlordName,
+        tenantName,
+        agentName
+      );
+
+      document.getElementById('outputText').value = generatedOutputs[activeTab];
+    }
+
+    // 合併全部三則文字
+    function buildAllThreeText() {
+      const divider = '\n\n==============================\n\n';
+      return [
+        `【預約公證】\n${generatedOutputs.notary}`,
+        `【房東加入官方】\n${generatedOutputs.landlord}`,
+        `【房客加入官方】\n${generatedOutputs.tenant}`
+      ].join(divider);
+    }
+
+    // 顯示提示訊息
+    function showCopiedToast(msg = '已複製到剪貼簿') {
+      const status = document.getElementById('copyStatus');
+      status.textContent = msg;
+      status.classList.remove('opacity-0');
+      setTimeout(() => status.classList.add('opacity-0'), 2000);
+    }
+
+    // 複製目前頁籤文字
+    function copyCurrentText() {
+      navigator.clipboard.writeText(document.getElementById('outputText').value).then(() => {
+        showCopiedToast('已複製目前訊息');
+      });
+    }
+
+    // 複製全部三則文字
+    function copyAllThree() {
+      navigator.clipboard.writeText(buildAllThreeText()).then(() => {
+        showCopiedToast('已複製全部三則');
+      });
+    }
+
+    // 下載檔案共用函式
+    function triggerDownload(filename, content) {
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // 下載目前頁籤 .txt
+    function downloadCurrentTxt() {
+      const rocTime = formatROCDateTime().replace(/[:\s]/g, '_') || '未定時間';
+      const filePrefix = activeTab === 'notary'
+        ? `預約公證_${rocTime}`
+        : activeTab === 'landlord'
+          ? `房東加入官方_${document.getElementById('landlord_name').value.trim() || '未命名'}`
+          : `房客加入官方_${document.getElementById('tenant_name').value.trim() || '未命名'}`;
+      triggerDownload(`${filePrefix}.txt`, generatedOutputs[activeTab]);
+    }
+
+    // 匯出全部三則 .txt
+    function downloadAllThreeTxt() {
+      const addr = (document.getElementById('rentalAddress').value.trim() || '未填地址').replace(/[\\/:*?"<>|]/g, '');
+      const rocTime = formatROCDateTime().replace(/[:\s]/g, '_') || '未定時間';
+      triggerDownload(`公證與官方小幫手_${addr}_${rocTime}.txt`, buildAllThreeText());
+    }
+
+    // ====== 歷史案件紀錄功能 (localStorage) ======
+    function getHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]');
+      } catch {
+        return [];
+      }
+    }
+
+    function saveHistory(list) {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function collectFormData() {
+      return {
+        notaryDate: document.getElementById('notaryDate').value,
+        notaryHour: document.getElementById('notaryHour').value,
+        notaryMinute: document.getElementById('notaryMinute').value,
+        notaryRocLabel: formatROCDateTime(),
+        caseType: document.querySelector('input[name="caseType"]:checked')?.value || '包租',
+        landlord: {
+          name: document.getElementById('landlord_name').value.trim(),
+          id: document.getElementById('landlord_id').value.trim().toUpperCase(),
+          dob: document.getElementById('landlord_dob').value.trim(),
+          addr: document.getElementById('landlord_addr').value.trim()
+        },
+        coowners: getDynamicPersonRawList('coowner'),
+        tenant: {
+          name: document.getElementById('tenant_name').value.trim(),
+          id: document.getElementById('tenant_id').value.trim().toUpperCase(),
+          dob: document.getElementById('tenant_dob').value.trim(),
+          addr: document.getElementById('tenant_addr').value.trim()
+        },
+        cohabitants: getDynamicPersonRawList('cohabitant'),
+        rentalAddress: document.getElementById('rentalAddress').value.trim(),
+        rentAmount: document.getElementById('rentAmount').value.trim(),
+        rentDueDay: document.getElementById('rentDueDay').value,
+        taxValue: document.getElementById('taxValue').value.trim(),
+        leaseTerm: document.getElementById('leaseTerm').value.trim(),
+        agentName: document.getElementById('agentName').value.trim()
+      };
+    }
+
+    function getCaseDisplayTitle(data) {
+      if (data.rentalAddress) return data.rentalAddress;
+      const parts = [data.landlord?.name, data.tenant?.name].filter(Boolean);
+      return parts.length ? parts.join('／') : '未命名案件';
+    }
+
+    function saveCurrentCase(overwrite = false) {
+      const data = collectFormData();
+      const history = getHistory();
+      const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+
+      if (overwrite && editingRecordId) {
+        const idx = history.findIndex(item => item.id === editingRecordId);
+        if (idx !== -1) {
+          history[idx] = {
+            ...history[idx],
+            updatedAt: nowStr,
+            data
+          };
+          saveHistory(history);
+          document.getElementById('editingTitle').textContent = getCaseDisplayTitle(data);
+          renderHistoryList();
+          showCopiedToast('已覆蓋更新歷史紀錄');
+          return;
+        }
+      }
+
+      const newRecord = {
+        id: 'case_' + Date.now(),
+        createdAt: nowStr,
+        updatedAt: nowStr,
+        data
+      };
+      history.unshift(newRecord);
+      saveHistory(history);
+      setEditingMode(newRecord.id, getCaseDisplayTitle(data));
+      renderHistoryList();
+      showCopiedToast('已儲存至歷史紀錄');
+    }
+
+    function loadHistoryCase(id) {
+      const history = getHistory();
+      const record = history.find(item => item.id === id);
+      if (!record) return;
+      const d = record.data;
+
+      document.getElementById('notaryDate').value = d.notaryDate || '';
+      document.getElementById('notaryHour').value = d.notaryHour || '09';
+      syncMinuteOptions();
+      document.getElementById('notaryMinute').value = d.notaryMinute || '00';
+
+      const caseRadio = document.querySelector(`input[name="caseType"][value="${d.caseType || '包租'}"]`);
+      if (caseRadio) caseRadio.checked = true;
+
+      document.getElementById('landlord_name').value = d.landlord?.name || '';
+      document.getElementById('landlord_id').value = d.landlord?.id || '';
+      document.getElementById('landlord_dob').value = d.landlord?.dob || '';
+      document.getElementById('landlord_addr').value = d.landlord?.addr || '';
+
+      document.getElementById('coowner-list').innerHTML = '';
+      if (Array.isArray(d.coowners) && d.coowners.length > 0) {
+        d.coowners.forEach(p => addDynamicPerson('coowner', p));
+      } else {
+        addDynamicPerson('coowner');
+      }
+
+      document.getElementById('tenant_name').value = d.tenant?.name || '';
+      document.getElementById('tenant_id').value = d.tenant?.id || '';
+      document.getElementById('tenant_dob').value = d.tenant?.dob || '';
+      document.getElementById('tenant_addr').value = d.tenant?.addr || '';
+
+      document.getElementById('cohabitant-list').innerHTML = '';
+      if (Array.isArray(d.cohabitants) && d.cohabitants.length > 0) {
+        d.cohabitants.forEach(p => addDynamicPerson('cohabitant', p));
+      } else {
+        addDynamicPerson('cohabitant');
+      }
+
+      document.getElementById('rentalAddress').value = d.rentalAddress || '';
+      document.getElementById('rentAmount').value = d.rentAmount || '';
+      document.getElementById('rentDueDay').value = d.rentDueDay || '';
+      document.getElementById('taxValue').value = d.taxValue || '';
+      document.getElementById('leaseTerm').value = d.leaseTerm || '';
+      document.getElementById('agentName').value = d.agentName || '黃新智';
+
+      setEditingMode(record.id, getCaseDisplayTitle(d));
+      updateOutput();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showCopiedToast('已回填歷史案件');
+    }
+
+    function deleteHistoryCase(id) {
+      if (!confirm('確定要刪除這筆歷史紀錄嗎？')) return;
+      const history = getHistory().filter(item => item.id !== id);
+      saveHistory(history);
+      if (editingRecordId === id) exitEditingMode();
+      renderHistoryList();
+    }
+
+    function clearAllHistory() {
+      const history = getHistory();
+      if (!history.length) return;
+      if (!confirm(`確定要清空全部 ${history.length} 筆歷史紀錄嗎？`)) return;
+      localStorage.removeItem(HISTORY_STORAGE_KEY);
+      exitEditingMode();
+      renderHistoryList();
+    }
+
+    function setEditingMode(id, title) {
+      editingRecordId = id;
+      document.getElementById('editingTitle').textContent = title;
+      document.getElementById('editingBanner').classList.remove('hidden');
+      document.getElementById('editingBanner').classList.add('flex');
+    }
+
+    function exitEditingMode() {
+      editingRecordId = null;
+      document.getElementById('editingBanner').classList.add('hidden');
+      document.getElementById('editingBanner').classList.remove('flex');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function renderHistoryList() {
+      const container = document.getElementById('historyList');
+      const keyword = document.getElementById('historySearch').value.trim().toLowerCase();
+      const history = getHistory().filter(item => {
+        if (!keyword) return true;
+        const d = item.data || {};
+        const haystack = [
+          d.rentalAddress,
+          d.landlord?.name,
+          d.tenant?.name,
+          d.caseType,
+          d.notaryRocLabel
+        ].join(' ').toLowerCase();
+        return haystack.includes(keyword);
+      });
+
+      if (!history.length) {
+        container.innerHTML = `<div class="py-8 text-center text-sm text-slate-400">尚無符合的歷史紀錄，填寫表單後點擊右上角「儲存至歷史紀錄」即可建立清單</div>`;
+        return;
+      }
+
+      container.innerHTML = history.map(item => {
+        const d = item.data || {};
+        const title = getCaseDisplayTitle(d);
+        const badgeClass = d.caseType === '包租'
+          ? 'bg-blue-50 text-blue-700 border-blue-200'
+          : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        const isEditing = item.id === editingRecordId;
+
+        return `
+          <div class="py-3.5 flex flex-wrap items-center justify-between gap-3 ${isEditing ? 'bg-amber-50/50 -mx-2 px-2 rounded-lg' : ''}">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded-md border ${badgeClass}">${escapeHtml(d.caseType || '包租')}</span>
+                <span class="font-semibold text-slate-900 truncate">${escapeHtml(title)}</span>
+              </div>
+              <div class="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-0.5">
+                <span>房東：${escapeHtml(d.landlord?.name || '未填')}</span>
+                <span>房客：${escapeHtml(d.tenant?.name || '未填')}</span>
+                <span>預約：${escapeHtml(d.notaryRocLabel || '未定')}</span>
+                <span>更新：${escapeHtml(item.updatedAt || item.createdAt)}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="loadHistoryCase('${item.id}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition">
+                一鍵回填
+              </button>
+              <button type="button" onclick="deleteHistoryCase('${item.id}')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition">
+                刪除
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 清空表單
+    function resetForm() {
+      if (!confirm('確定要清空所有已填寫的資料嗎？')) return;
+      document.querySelectorAll('input[type="text"]').forEach(el => {
+        if (el.id === 'historySearch') return;
+        el.value = el.id === 'agentName' ? '黃新智' : '';
+      });
+      document.getElementById('rentDueDay').value = '';
+      document.querySelector('input[name="caseType"][value="包租"]').checked = true;
+      document.getElementById('coowner-list').innerHTML = '';
+      document.getElementById('cohabitant-list').innerHTML = '';
+      addDynamicPerson('coowner');
+      addDynamicPerson('cohabitant');
+      setDefaultDateTime();
+      exitEditingMode();
+      updateOutput();
+    }
+
+    // 事件委派
+    document.addEventListener('input', e => {
+      if (e.target.id === 'historySearch') return;
+      if (e.target.id === 'notaryHour') syncMinuteOptions();
+      if (e.target.matches('input, select')) updateOutput();
+    });
+    document.addEventListener('change', e => {
+      if (e.target.id === 'historySearch') return;
+      if (e.target.id === 'notaryHour') syncMinuteOptions();
+      if (e.target.matches('input, select')) updateOutput();
+    });
+
+    // 初始化
+    initHourOptions();
+    initRentDueDayOptions();
+    addDynamicPerson('coowner');
+    addDynamicPerson('cohabitant');
+    setDefaultDateTime();
+    updateOutput();
+    renderHistoryList();
+  </script>
+</body>
+</html>
