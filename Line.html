@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>預約公證／匯勝官方小幫手資料產生器</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen py-6 px-4">
+  <div class="max-w-5xl mx-auto space-y-6">
+    <!-- 頁首 -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">預約公證／匯勝官方小幫手資料產生器</h1>
+        <p class="text-sm text-slate-500 mt-1">填寫一次表單，同步產出「預約公證」、「房東加入官方」與「房客加入官方」三則訊息，並支援歷史案件儲存與一鍵回填</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="saveCurrentCase()" class="px-3.5 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+          儲存至歷史紀錄
+        </button>
+        <button type="button" onclick="resetForm()" class="px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition">
+          清空重填
+        </button>
+      </div>
+    </div>
+
+    <!-- 編輯狀態提示條 -->
+    <div id="editingBanner" class="hidden flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-800 px-4 py-2.5 rounded-xl text-sm">
+      <span>目前正在編輯歷史紀錄：<strong id="editingTitle"></strong></span>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="saveCurrentCase(true)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition">
+          覆蓋更新此筆
+        </button>
+        <button type="button" onclick="exitEditingMode()" class="px-2.5 py-1 text-xs font-medium rounded-lg border border-amber-300 bg-white hover:bg-amber-100 transition">
+          取消編輯狀態（改存新筆）
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- 左側表單 -->
+      <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-5">
+
+        <!-- 預約時間 & 案件類型 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1.5">預約時間（09:00～17:00，整點／30分）</label>
+            <div class="grid grid-cols-12 gap-1.5">
+              <input type="date" id="notaryDate" class="col-span-6 rounded-lg border border-slate-300 px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <select id="notaryHour" class="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+              <select id="notaryMinute" class="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="00">00分</option>
+                <option value="30">30分</option>
+              </select>
+            </div>
+            <p id="rocPreview" class="text-xs text-blue-600 mt-1"></p>
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1.5">案件類型</label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="cursor-pointer">
+                <input type="radio" name="caseType" value="包租" class="peer sr-only" checked />
+                <div class="text-center py-2 text-sm font-medium rounded-lg border border-slate-300 peer-checked:bg-blue-600 peer-checked:text-white peer-checked:border-blue-600 transition">
+                  包租
+                </div>
+              </label>
+              <label class="cursor-pointer">
+                <input type="radio" name="caseType" value="代租" class="peer sr-only" />
+                <div class="text-center py-2 text-sm font-medium rounded-lg border border-slate-300 peer-checked:bg-blue-600 peer-checked:text-white peer-checked:border-blue-600 transition">
+                  代租
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <hr class="border-slate-200" />
+
+        <!-- 人員資料區塊 -->
+        <div class="space-y-4">
+          <!-- 出租人 -->
+          <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <div class="text-sm font-semibold text-slate-800 mb-2">出租人（房東）</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input type="text" id="landlord_name" placeholder="姓名" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+              <input type="text" id="landlord_id" placeholder="身分證字號" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm uppercase" />
+              <input type="text" id="landlord_dob" placeholder="出生年月日（例：065/08/12）" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+              <input type="text" id="landlord_addr" placeholder="戶籍地址" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm sm:col-span-2" />
+            </div>
+          </div>
+
+          <!-- 共有人（可動態新增） -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-semibold text-slate-800">共有人 <span class="text-xs font-normal text-slate-400">（未填寫則不顯示）</span></div>
+              <button type="button" onclick="addDynamicPerson('coowner')" class="text-xs font-medium px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 transition">
+                + 新增共有人
+              </button>
+            </div>
+            <div id="coowner-list" class="space-y-2.5"></div>
+          </div>
+
+          <!-- 承租人 -->
+          <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <div class="text-sm font-semibold text-slate-800 mb-2">承租人（房客）</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input type="text" id="tenant_name" placeholder="姓名" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+              <input type="text" id="tenant_id" placeholder="身分證字號" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm uppercase" />
+              <input type="text" id="tenant_dob" placeholder="出生年月日（例：085/11/20）" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm" />
+              <input type="text" id="tenant_addr" placeholder="戶籍地址" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm sm:col-span-2" />
+            </div>
+          </div>
+
+          <!-- 共住人（可動態新增） -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-semibold text-slate-800">共住人 <span class="text-xs font-normal text-slate-400">（未填寫則不顯示）</span></div>
+              <button type="button" onclick="addDynamicPerson('cohabitant')" class="text-xs font-medium px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 transition">
+                + 新增共住人
+              </button>
+            </div>
+            <div id="cohabitant-list" class="space-y-2.5"></div>
+          </div>
+        </div>
+
+        <hr class="border-slate-200" />
+
+        <!-- 物件與契約資訊 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-sm font-semibold text-slate-700 mb-1">出租地址（租賃地址）</label>
+            <input type="text" id="rentalAddress" placeholder="例如：桃園市桃園區OO路OO號O樓" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">租金</label>
+            <input type="text" id="rentAmount" placeholder="例如：18,000" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">收租日（官方小幫手用）</label>
+            <select id="rentDueDay" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">房屋稅單現值</label>
+            <input type="text" id="taxValue" placeholder="例如：350,000元" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-sm font-semibold text-slate-700 mb-1">租期</label>
+            <input type="text" id="leaseTerm" placeholder="例如：116/01/01~116/12/31" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-sm font-semibold text-slate-700 mb-1">公司代理人／服務人員</label>
+            <input type="text" id="agentName" value="黃新智" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 右側即時預覽與匯出 -->
+      <div class="lg:col-span-5 lg:sticky lg:top-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-slate-900">輸出預覽</h2>
+          <span id="copyStatus" class="text-xs font-medium text-emerald-600 opacity-0 transition-opacity">已複製到剪貼簿</span>
+        </div>
+
+        <!-- 頁籤切換 -->
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button type="button" data-tab="no
